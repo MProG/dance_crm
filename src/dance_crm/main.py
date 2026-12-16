@@ -1,8 +1,6 @@
 from fastapi import FastAPI
 
+from dance_crm.routers import meta
+
 app = FastAPI(title="Dance CRM")
-
-
-@app.get("/root")
-async def root() -> dict[str, str]:
-    return {"message": "hello"}
+app.include_router(meta.router)
