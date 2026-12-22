@@ -1,0 +1,15 @@
+name: CI
+on: push
+
+jobs:
+  build:
+    runs_on: ubuntu-latest
+    steps:
+      - name: Get code
+        uses: actions/checkout@v4
+
+      - name: Show system version
+        run: uname -a
+
+      - name: Filelist
+        run: ls -la
