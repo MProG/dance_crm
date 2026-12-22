@@ -5,18 +5,22 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from dance_crm.database import Base
 
+
 def utc_now() -> datetime:
     return datetime.now(UTC)
+
 
 class CreatedAtMixin:
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False
     )
 
+
 class MutableTimestampMixin(CreatedAtMixin):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
     )
+
 
 class Group(MutableTimestampMixin, Base):
     __tablename__ = "groups"

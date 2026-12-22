@@ -7,7 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from dance_crm.routers import meta
+from dance_crm.routers import groups, meta
 
 logger = logging.getLogger(__name__)
 
@@ -72,3 +72,4 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
 
 
 app.include_router(meta.router)
+app.include_router(groups.router)
