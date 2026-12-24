@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import CheckConstraint, DateTime, Index, Integer, String
+from sqlalchemy import Boolean, CheckConstraint, DateTime, Index, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from dance_crm.database import Base
@@ -33,3 +33,22 @@ class Group(MutableTimestampMixin, Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     default_duration_hours: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class User(MutableTimestampMixin, Base):
+    __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint("length(trim(username)) > 0", name="ck_users_username"),
+        CheckConstraint("length(trim(full_name)) > 0", name="ck_users_full_name"),
+        CheckConstraint("role IN ('manager', 'trainer')", name="ck_users_role"),
+        Index("ix_users_role_active_name", "role", "is_active", "full_name", "id"),
+        Index("ix_users_email_id", "email", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    username: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    email: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True)
+    password_hash: Mapped[str] = mapped_column(String(512), nullable=False)
+    full_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    role: Mapped[str] = mapped_column(String(20), nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
