@@ -18,6 +18,7 @@ jobs:
         uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.12"
+          enable-cache: true
   
       - name: Run ruff
         run: uv run ruff check .
@@ -32,6 +33,7 @@ jobs:
         uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.12"
+          enable-cache: true
 
       - name: pytest rub
         run: uv run pytest
@@ -46,6 +48,7 @@ jobs:
         uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.12"
+          enable-cache: true
       
       - name: run mypy
         run: uv run mypy src
