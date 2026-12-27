@@ -14,6 +14,7 @@ from dance_crm.security import (
     SESSION_COOKIE_NAME,
     CurrentUser,
     create_session,
+    hash_password,
     hash_token,
 )
 
@@ -126,3 +127,127 @@ async def test_inactive_user_with_valid_session_returns_401(
     response = await auth_client.get("/me")
 
     assert response.status_code == 401
+
+
+@pytest_asyncio.fixture
+async def active_user(db_session: AsyncSession) -> User:
+    new_user = User(
+        username="manager1",
+        password_hash=hash_password("correct-password"),
+        full_name="Main Manager",
+        role="manager",
+        is_active=True,
+    )
+    db_session.add(new_user)
+    await db_session.commit()
+    await db_session.refresh(new_user)
+    return new_user
+
+
+async def test_login_sets_cookie_and_returns_user(
+    db_session: AsyncSession, active_user: User, client: AsyncClient
+) -> None:
+    response = await client.post(
+        "/api/v1/auth/login",
+        json={"username": "manager1", "password": "correct-password"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body == {
+        "user": {
+            "id": active_user.id,
+            "username": "manager1",
+            "full_name": "Main Manager",
+            "role": "manager",
+        }
+    }
+    set_cookie = response.headers["set-cookie"]
+    assert "HttpOnly" in set_cookie
+    assert "samesite=lax" in set_cookie.lower()
+    assert "path=/" in set_cookie.lower()
+
+    token = client.cookies.get(SESSION_COOKIE_NAME)
+    assert token is not None
+    auth_session = await db_session.scalar(select(AuthSession))
+    assert auth_session is not None
+    assert auth_session.token_hash == hash_token(token)
+    assert auth_session.token_hash != token
+
+
+async def test_login_wrong_password_and_unknown_user_return_same_error(
+    client: AsyncClient, active_user: User
+) -> None:
+    wrong_password = await client.post(
+        "/api/v1/auth/login",
+        json={"username": "manager1", "password": "wrong-password"},
+    )
+    unknown_user = await client.post(
+        "/api/v1/auth/login",
+        json={"username": "ghost", "password": "wrong-password"},
+    )
+
+    assert wrong_password.status_code == 401
+    assert unknown_user.status_code == 401
+    assert wrong_password.json() == unknown_user.json()
+    assert wrong_password.json()["error"]["code"] == "INVALID_CREDENTIALS"
+    assert SESSION_COOKIE_NAME not in wrong_password.cookies
+
+
+async def test_login_inactive_user_returns_invalid_credentials(
+    db_session: AsyncSession, active_user: User, client: AsyncClient
+) -> None:
+    active_user.is_active = False
+    await db_session.commit()
+
+    response = await client.post(
+        "/api/v1/auth/login",
+        json={"username": "manager1", "password": "correct-password"},
+    )
+
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "INVALID_CREDENTIALS"
+
+
+async def test_me_reads_login_cookie(client: AsyncClient, active_user: User) -> None:
+    login_response = await client.post(
+        "/api/v1/auth/login",
+        json={"username": "manager1", "password": "correct-password"},
+    )
+    assert login_response.status_code == 200
+
+    response = await client.get("/api/v1/auth/me")
+
+    assert response.status_code == 200
+    assert response.json() == login_response.json()
+
+
+async def test_me_without_cookie_returns_401(client: AsyncClient) -> None:
+    response = await client.get("/api/v1/auth/me")
+
+    assert response.status_code == 401
+
+
+async def test_logout_deletes_session_row_and_cookie(
+    db_session: AsyncSession, client: AsyncClient, active_user: User
+) -> None:
+    await client.post(
+        "/api/v1/auth/login",
+        json={"username": "manager1", "password": "correct-password"},
+    )
+    token = client.cookies.get(SESSION_COOKIE_NAME)
+    assert token is not None
+
+    response = await client.post("/api/v1/auth/logout")
+
+    assert response.status_code == 200
+    assert response.json() == {"success": True}
+    auth_sessions = (await db_session.scalars(select(AuthSession))).all()
+    assert list(auth_sessions) == []
+    assert SESSION_COOKIE_NAME not in client.cookies
+
+    me_response = await client.get("/api/v1/auth/me")
+    assert me_response.status_code == 401
+
+    repeated_logout = await client.post("/api/v1/auth/logout")
+    assert repeated_logout.status_code == 401
