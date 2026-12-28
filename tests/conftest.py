@@ -7,6 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from dance_crm.database import Base, get_session
 from dance_crm.main import app
+from dance_crm.models import User
+from dance_crm.security import SESSION_COOKIE_NAME, create_session
 
 
 @pytest_asyncio.fixture
@@ -47,3 +49,53 @@ async def client(db_session) -> AsyncGenerator[AsyncClient, None]:
         yield ac
 
     app.dependency_overrides.clear()
+
+
+@pytest_asyncio.fixture
+async def manager(db_session: AsyncSession) -> User:
+    user = User(
+        email="manager@gmail.com",
+        username="manager_name",
+        password_hash="hashed",
+        full_name="Main Manager",
+        role="manager",
+        is_active=True,
+    )
+    db_session.add(user)
+    await db_session.commit()
+    await db_session.refresh(user)
+    return user
+
+
+@pytest_asyncio.fixture
+async def trainer(db_session: AsyncSession) -> User:
+    user = User(
+        email="trainer@gmail.com",
+        username="trainer_name",
+        password_hash="hashed",
+        full_name="Main Trainer",
+        role="trainer",
+        is_active=True,
+    )
+    db_session.add(user)
+    await db_session.commit()
+    await db_session.refresh(user)
+    return user
+
+
+@pytest_asyncio.fixture
+async def manager_client(
+    client: AsyncClient, db_session: AsyncSession, manager: User
+) -> AsyncClient:
+    token = await create_session(db_session, manager.id)
+    client.cookies.set(SESSION_COOKIE_NAME, token)
+    return client
+
+
+@pytest_asyncio.fixture
+async def trainer_client(
+    client: AsyncClient, db_session: AsyncSession, trainer: User
+) -> AsyncClient:
+    token = await create_session(db_session, trainer.id)
+    client.cookies.set(SESSION_COOKIE_NAME, token)
+    return client
