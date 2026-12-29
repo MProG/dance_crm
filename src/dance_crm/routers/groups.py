@@ -21,7 +21,7 @@ async def create_group(
 
     new_group = Group(
         name=payload.name,
-        default_duration_hours=payload.default_duration_hours,
+        default_duration_minutes=payload.default_duration_minutes,
         trainers=trainers,
     )
     session.add(new_group)

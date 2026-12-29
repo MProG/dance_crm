@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time
 
 from sqlalchemy import (
     Boolean,
@@ -8,6 +8,8 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    Time,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -34,16 +36,47 @@ class Group(MutableTimestampMixin, Base):
     __tablename__ = "groups"
     __table_args__ = (
         CheckConstraint("length(trim(name)) > 0", name="ck_groups_name"),
-        CheckConstraint("default_duration_hours IN (1, 2)", name="ck_groups_duration"),
+        CheckConstraint(
+            "default_duration_minutes IN (60, 120)", name="ck_groups_duration"
+        ),
         Index("ix_groups_name_id", "name", "id"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
-    default_duration_hours: Mapped[int] = mapped_column(Integer, nullable=False)
+    default_duration_minutes: Mapped[int] = mapped_column(Integer, nullable=False)
     trainers: Mapped[list["User"]] = relationship(
         secondary="group_trainers", lazy="selectin", order_by="User.id"
     )
+    schedule_slots: Mapped[list["GroupScheduleSlot"]] = relationship(
+        lazy="selectin",
+        order_by="GroupScheduleSlot.weekday, GroupScheduleSlot.start_time",
+        cascade="all, delete-orphan",
+    )
+
+
+class GroupScheduleSlot(MutableTimestampMixin, Base):
+    __tablename__ = "group_schedule_slots"
+    __table_args__ = (
+        UniqueConstraint(
+            "group_id",
+            "weekday",
+            "start_time",
+            name="uq_schedule_slots_group_weekday_time",
+        ),
+        CheckConstraint("weekday BETWEEN 1 AND 7", name="ck_schedule_slots_weekday"),
+        CheckConstraint(
+            "duration_minutes IN (60, 120)", name="ck_schedule_slots_duration"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    group_id: Mapped[int] = mapped_column(
+        ForeignKey("groups.id", ondelete="CASCADE"), nullable=False
+    )
+    weekday: Mapped[int] = mapped_column(Integer, nullable=False)
+    start_time: Mapped[time] = mapped_column(Time, nullable=False)
+    duration_minutes: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
 class User(MutableTimestampMixin, Base):
