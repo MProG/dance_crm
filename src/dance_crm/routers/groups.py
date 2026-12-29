@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.exceptions import HTTPException
 
 from dance_crm.database import get_session
-from dance_crm.models import Group
+from dance_crm.models import Group, User
 from dance_crm.schemas import GroupCreate, GroupResponse, GroupUpdate
 
 router = APIRouter(prefix="/api/v1/groups", tags=["groups"])
@@ -17,8 +17,12 @@ router = APIRouter(prefix="/api/v1/groups", tags=["groups"])
 async def create_group(
     payload: GroupCreate, session: Annotated[AsyncSession, Depends(get_session)]
 ) -> Group:
+    trainers = await _find_trainers(payload.trainer_ids, session)
+
     new_group = Group(
-        name=payload.name, default_duration_hours=payload.default_duration_hours
+        name=payload.name,
+        default_duration_hours=payload.default_duration_hours,
+        trainers=trainers,
     )
     session.add(new_group)
     await session.commit()
@@ -56,12 +60,34 @@ async def update_group(
         raise HTTPException(status_code=404, detail="Group not found")
 
     data = payload.model_dump(exclude_unset=True)
+
     if not data:
         raise HTTPException(status_code=400, detail="No fields to update")
+
+    trainer_ids = data.pop("trainer_ids", None)
+    if trainer_ids is not None:
+        group.trainers = await _find_trainers(trainer_ids, session)
 
     for field, value in data.items():
         setattr(group, field, value)
 
     await session.commit()
-    await session.refresh(group)
     return group
+
+
+async def _find_trainers(ids: list[int], session: AsyncSession) -> list[User]:
+    if len(set(ids)) != len(ids):
+        raise HTTPException(status_code=400, detail="Wrong id list")
+
+    request = (
+        select(User)
+        .where(User.id.in_(ids), User.role == "trainer", User.is_active.is_(True))
+        .order_by(User.id)
+    )
+    result = await session.execute(request)
+    users = result.scalars().all()
+
+    if len(users) != len(ids):
+        raise HTTPException(status_code=400, detail="Wrong id list")
+
+    return list(users)

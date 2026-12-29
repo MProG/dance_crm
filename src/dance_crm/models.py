@@ -9,7 +9,7 @@ from sqlalchemy import (
     Integer,
     String,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from dance_crm.database import Base
 
@@ -41,6 +41,9 @@ class Group(MutableTimestampMixin, Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     default_duration_hours: Mapped[int] = mapped_column(Integer, nullable=False)
+    trainers: Mapped[list["User"]] = relationship(
+        secondary="group_trainers", lazy="selectin", order_by="User.id"
+    )
 
 
 class User(MutableTimestampMixin, Base):
@@ -60,6 +63,20 @@ class User(MutableTimestampMixin, Base):
     full_name: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[str] = mapped_column(String(20), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+
+class GroupTrainer(CreatedAtMixin, Base):
+    __tablename__ = "group_trainers"
+    __table_args__ = (
+        Index("ix_group_trainers_trainer_group", "trainer_id", "group_id"),
+    )
+
+    group_id: Mapped[int] = mapped_column(
+        ForeignKey("groups.id", ondelete="CASCADE"), primary_key=True
+    )
+    trainer_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"), primary_key=True
+    )
 
 
 class AuthSession(CreatedAtMixin, Base):
