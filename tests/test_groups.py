@@ -7,13 +7,13 @@ from dance_crm.models import Group, GroupTrainer, User
 
 
 async def create_group_request(
-    client: AsyncClient,
+    manager_client: AsyncClient,
     trainer_ids: list[int],
     name: str = "WCS1",
     duration: int = 60,
     schedule_slots: list[dict[str, object]] | None = None,
 ) -> Response:
-    return await client.post(
+    return await manager_client.post(
         "/api/v1/groups",
         json={
             "name": name,
@@ -46,25 +46,25 @@ async def add_user(
     return user
 
 
-async def test_group_list(client: AsyncClient) -> None:
-    response = await client.get("/api/v1/groups")
+async def test_group_list(manager_client: AsyncClient) -> None:
+    response = await manager_client.get("/api/v1/groups")
 
     assert response.status_code == 200
 
 
-async def test_group_list_ordering(client: AsyncClient, trainer: User) -> None:
-    await create_group_request(client, [trainer.id], name="WCS1")
-    await create_group_request(client, [trainer.id], name="Hustle2")
+async def test_group_list_ordering(manager_client: AsyncClient, trainer: User) -> None:
+    await create_group_request(manager_client, [trainer.id], name="WCS1")
+    await create_group_request(manager_client, [trainer.id], name="Hustle2")
 
-    response = await client.get("/api/v1/groups")
+    response = await manager_client.get("/api/v1/groups")
 
     assert response.status_code == 200
     names = [group["name"] for group in response.json()]
     assert names == ["Hustle2", "WCS1"]
 
 
-async def test_failed_group_search(client: AsyncClient) -> None:
-    response = await client.get("/api/v1/groups/33")
+async def test_failed_group_search(manager_client: AsyncClient) -> None:
+    response = await manager_client.get("/api/v1/groups/33")
 
     assert response.status_code == 404
     body = response.json()
@@ -72,21 +72,23 @@ async def test_failed_group_search(client: AsyncClient) -> None:
 
 
 async def test_group_search(
-    client: AsyncClient, db_session: AsyncSession, trainer: User
+    manager_client: AsyncClient, db_session: AsyncSession, trainer: User
 ) -> None:
     group = Group(name="Zumba", default_duration_minutes=60, trainers=[trainer])
     db_session.add(group)
     await db_session.commit()
 
-    response = await client.get(f"/api/v1/groups/{group.id}")
+    response = await manager_client.get(f"/api/v1/groups/{group.id}")
 
     assert response.status_code == 200
     assert response.json()["name"] == "Zumba"
     assert [t["id"] for t in response.json()["trainers"]] == [trainer.id]
 
 
-async def test_success_creation_group(client: AsyncClient, trainer: User) -> None:
-    response = await create_group_request(client, [trainer.id], duration=120)
+async def test_success_creation_group(
+    manager_client: AsyncClient, trainer: User
+) -> None:
+    response = await create_group_request(manager_client, [trainer.id], duration=120)
 
     assert response.status_code == 201
     body = response.json()
@@ -96,18 +98,18 @@ async def test_success_creation_group(client: AsyncClient, trainer: User) -> Non
 
 
 async def test_group_trainers_sorted_by_id(
-    client: AsyncClient, db_session: AsyncSession, trainer: User
+    manager_client: AsyncClient, db_session: AsyncSession, trainer: User
 ) -> None:
     second = await add_user(db_session, "trainer_second")
 
-    response = await create_group_request(client, [second.id, trainer.id])
+    response = await create_group_request(manager_client, [second.id, trainer.id])
 
     assert response.status_code == 201
     assert [t["id"] for t in response.json()["trainers"]] == [trainer.id, second.id]
 
 
-async def test_create_group_requires_trainer_ids(client: AsyncClient) -> None:
-    response = await client.post(
+async def test_create_group_requires_trainer_ids(manager_client: AsyncClient) -> None:
+    response = await manager_client.post(
         "/api/v1/groups",
         json={
             "name": "WCS1",
@@ -119,45 +121,52 @@ async def test_create_group_requires_trainer_ids(client: AsyncClient) -> None:
     )
 
     assert response.status_code == 400
-    assert (await client.get("/api/v1/groups")).json() == []
+    assert (await manager_client.get("/api/v1/groups")).json() == []
 
 
-async def test_create_group_empty_trainer_ids(client: AsyncClient) -> None:
-    response = await create_group_request(client, [])
+async def test_create_group_empty_trainer_ids(manager_client: AsyncClient) -> None:
+    response = await create_group_request(manager_client, [])
 
     assert response.status_code == 400
-    assert (await client.get("/api/v1/groups")).json() == []
+    assert (await manager_client.get("/api/v1/groups")).json() == []
 
 
 async def test_create_group_duplicate_trainer_ids(
-    client: AsyncClient, trainer: User
+    manager_client: AsyncClient, trainer: User
 ) -> None:
-    response = await create_group_request(client, [trainer.id, trainer.id])
+    response = await create_group_request(manager_client, [trainer.id, trainer.id])
 
     assert response.status_code == 400
-    assert (await client.get("/api/v1/groups")).json() == []
+    assert (await manager_client.get("/api/v1/groups")).json() == []
 
 
 async def test_create_group_rejects_invalid_trainers(
-    client: AsyncClient, db_session: AsyncSession, manager: User
+    manager_client: AsyncClient, db_session: AsyncSession
 ) -> None:
     inactive = await add_user(db_session, "inactive_trainer", is_active=False)
+    inactive_manager = await add_user(
+        db_session, "inactive_manager", role="manager", is_active=False
+    )
 
-    for ids in ([manager.id], [inactive.id], [999999]):
-        response = await create_group_request(client, ids)
+    for ids in ([inactive.id], [inactive_manager.id], [999999]):
+        response = await create_group_request(manager_client, ids)
         assert response.status_code == 400
 
-    assert (await client.get("/api/v1/groups")).json() == []
+    assert (await manager_client.get("/api/v1/groups")).json() == []
 
 
 async def test_update_group_name_only_keeps_trainers(
-    client: AsyncClient, db_session: AsyncSession, trainer: User
+    manager_client: AsyncClient, db_session: AsyncSession, trainer: User
 ) -> None:
     second = await add_user(db_session, "trainer_second")
-    created = await create_group_request(client, [second.id, trainer.id], duration=120)
+    created = await create_group_request(
+        manager_client, [second.id, trainer.id], duration=120
+    )
     group_id = created.json()["id"]
 
-    response = await client.patch(f"/api/v1/groups/{group_id}", json={"name": "WCS2"})
+    response = await manager_client.patch(
+        f"/api/v1/groups/{group_id}", json={"name": "WCS2"}
+    )
 
     assert response.status_code == 200
     body = response.json()
@@ -167,11 +176,13 @@ async def test_update_group_name_only_keeps_trainers(
     assert [t["id"] for t in body["trainers"]] == [trainer.id, second.id]
 
 
-async def test_update_group_duration_only(client: AsyncClient, trainer: User) -> None:
-    created = await create_group_request(client, [trainer.id], duration=60)
+async def test_update_group_duration_only(
+    manager_client: AsyncClient, trainer: User
+) -> None:
+    created = await create_group_request(manager_client, [trainer.id], duration=60)
     group_id = created.json()["id"]
 
-    response = await client.patch(
+    response = await manager_client.patch(
         f"/api/v1/groups/{group_id}", json={"default_duration_minutes": 120}
     )
 
@@ -181,14 +192,16 @@ async def test_update_group_duration_only(client: AsyncClient, trainer: User) ->
 
 
 async def test_update_group_trainers_only_replaces_assignments(
-    client: AsyncClient, db_session: AsyncSession, trainer: User
+    manager_client: AsyncClient, db_session: AsyncSession, trainer: User
 ) -> None:
     second = await add_user(db_session, "trainer_second")
     third = await add_user(db_session, "trainer_third")
-    created = await create_group_request(client, [trainer.id, second.id], name="Hustle")
+    created = await create_group_request(
+        manager_client, [trainer.id, second.id], name="Hustle"
+    )
     group_id = created.json()["id"]
 
-    response = await client.patch(
+    response = await manager_client.patch(
         f"/api/v1/groups/{group_id}", json={"trainer_ids": [third.id]}
     )
 
@@ -197,7 +210,7 @@ async def test_update_group_trainers_only_replaces_assignments(
     assert body["name"] == "Hustle"
     assert [t["id"] for t in body["trainers"]] == [third.id]
 
-    fetched = await client.get(f"/api/v1/groups/{group_id}")
+    fetched = await manager_client.get(f"/api/v1/groups/{group_id}")
     assert [t["id"] for t in fetched.json()["trainers"]] == [third.id]
 
     rows = (
@@ -213,78 +226,80 @@ async def test_update_group_trainers_only_replaces_assignments(
 
 
 async def test_update_group_invalid_trainers_leave_no_partial_changes(
-    client: AsyncClient, trainer: User
+    manager_client: AsyncClient, trainer: User
 ) -> None:
-    created = await create_group_request(client, [trainer.id], name="Original")
+    created = await create_group_request(manager_client, [trainer.id], name="Original")
     group_id = created.json()["id"]
 
-    response = await client.patch(
+    response = await manager_client.patch(
         f"/api/v1/groups/{group_id}",
         json={"name": "Changed", "trainer_ids": [999999]},
     )
 
     assert response.status_code == 400
-    fetched = await client.get(f"/api/v1/groups/{group_id}")
+    fetched = await manager_client.get(f"/api/v1/groups/{group_id}")
     assert fetched.json()["name"] == "Original"
     assert [t["id"] for t in fetched.json()["trainers"]] == [trainer.id]
 
 
 async def test_update_group_rejects_duplicate_trainer_ids(
-    client: AsyncClient, trainer: User
+    manager_client: AsyncClient, trainer: User
 ) -> None:
-    created = await create_group_request(client, [trainer.id])
+    created = await create_group_request(manager_client, [trainer.id])
     group_id = created.json()["id"]
 
-    response = await client.patch(
+    response = await manager_client.patch(
         f"/api/v1/groups/{group_id}",
         json={"trainer_ids": [trainer.id, trainer.id]},
     )
 
     assert response.status_code == 400
-    fetched = await client.get(f"/api/v1/groups/{group_id}")
+    fetched = await manager_client.get(f"/api/v1/groups/{group_id}")
     assert [t["id"] for t in fetched.json()["trainers"]] == [trainer.id]
 
 
 async def test_update_group_visible_after_new_get(
-    client: AsyncClient, trainer: User
+    manager_client: AsyncClient, trainer: User
 ) -> None:
-    created = await create_group_request(client, [trainer.id])
+    created = await create_group_request(manager_client, [trainer.id])
     group_id = created.json()["id"]
 
-    await client.patch(f"/api/v1/groups/{group_id}", json={"name": "Renamed"})
+    await manager_client.patch(f"/api/v1/groups/{group_id}", json={"name": "Renamed"})
 
-    response = await client.get(f"/api/v1/groups/{group_id}")
+    response = await manager_client.get(f"/api/v1/groups/{group_id}")
     assert response.status_code == 200
     assert response.json()["name"] == "Renamed"
 
 
-async def test_update_group_empty_payload(client: AsyncClient, trainer: User) -> None:
-    created = await create_group_request(client, [trainer.id])
+async def test_update_group_empty_payload(
+    manager_client: AsyncClient, trainer: User
+) -> None:
+    created = await create_group_request(manager_client, [trainer.id])
     group_id = created.json()["id"]
 
-    response = await client.patch(f"/api/v1/groups/{group_id}", json={})
+    response = await manager_client.patch(f"/api/v1/groups/{group_id}", json={})
 
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "BAD_REQUEST"
 
 
 async def test_create_group_rejects_90_minutes_duration(
-    client: AsyncClient, trainer: User
+    manager_client: AsyncClient, trainer: User
 ) -> None:
-    response = await create_group_request(client, [trainer.id], duration=90)
+    response = await create_group_request(manager_client, [trainer.id], duration=90)
 
     assert response.status_code == 400
-    assert (await client.get("/api/v1/groups")).json() == []
+    assert (await manager_client.get("/api/v1/groups")).json() == []
 
 
 @pytest.mark.parametrize("duration", [0, 30, 90, 240])
 async def test_update_group_invalid_duration(
-    client: AsyncClient, trainer: User, duration: int
+    manager_client: AsyncClient, trainer: User, duration: int
 ) -> None:
-    created = await create_group_request(client, [trainer.id])
+    created = await create_group_request(manager_client, [trainer.id])
     group_id = created.json()["id"]
 
-    response = await client.patch(
+    response = await manager_client.patch(
         f"/api/v1/groups/{group_id}", json={"default_duration_minutes": duration}
     )
 
@@ -302,20 +317,22 @@ async def test_update_group_invalid_duration(
     ],
 )
 async def test_update_group_rejects_explicit_null(
-    client: AsyncClient, trainer: User, payload: dict[str, object]
+    manager_client: AsyncClient, trainer: User, payload: dict[str, object]
 ) -> None:
-    created = await create_group_request(client, [trainer.id])
+    created = await create_group_request(manager_client, [trainer.id])
     group_id = created.json()["id"]
 
-    response = await client.patch(f"/api/v1/groups/{group_id}", json=payload)
+    response = await manager_client.patch(f"/api/v1/groups/{group_id}", json=payload)
 
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "VALIDATION_ERROR"
-    assert (await client.get(f"/api/v1/groups/{group_id}")).json() == created.json()
+    assert (
+        await manager_client.get(f"/api/v1/groups/{group_id}")
+    ).json() == created.json()
 
 
-async def test_update_group_not_found(client: AsyncClient) -> None:
-    response = await client.patch("/api/v1/groups/999", json={"name": "Ghost"})
+async def test_update_group_not_found(manager_client: AsyncClient) -> None:
+    response = await manager_client.patch("/api/v1/groups/999", json={"name": "Ghost"})
 
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "NOT_FOUND"

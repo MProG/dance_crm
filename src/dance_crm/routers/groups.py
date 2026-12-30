@@ -8,21 +8,30 @@ from sqlalchemy.orm import selectinload
 from starlette.exceptions import HTTPException
 
 from dance_crm.database import get_session
-from dance_crm.models import Group, GroupScheduleSlot, User
+from dance_crm.models import Group, GroupScheduleSlot, GroupTrainer, User
 from dance_crm.schemas import (
     GroupCreate,
     GroupResponse,
     GroupScheduleSlotCreate,
     GroupUpdate,
 )
+from dance_crm.security import CurrentUser
 
 router = APIRouter(prefix="/api/v1/groups", tags=["groups"])
 
 
 @router.post("", response_model=GroupResponse, status_code=status.HTTP_201_CREATED)
 async def create_group(
-    payload: GroupCreate, session: Annotated[AsyncSession, Depends(get_session)]
+    payload: GroupCreate,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    current_user: CurrentUser,
 ) -> Group:
+    if current_user.role != "manager":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only managers can create groups",
+        )
+
     trainers = await _find_trainers(payload.trainer_ids, session)
 
     new_group = Group(
@@ -41,15 +50,30 @@ async def create_group(
 async def find_group(
     group_id: Annotated[int, Path(ge=1)],
     session: Annotated[AsyncSession, Depends(get_session)],
+    current_user: CurrentUser,
 ) -> Group:
-    return await _get_group_or_404(group_id, session)
+    return await _get_group_or_404(group_id, session, current_user)
 
 
 @router.get("", response_model=list[GroupResponse])
 async def group_list(
     session: Annotated[AsyncSession, Depends(get_session)],
+    current_user: CurrentUser,
 ) -> Sequence[Group]:
-    groups = await session.execute(select(Group).order_by(Group.name, Group.id))
+    stmt = (
+        select(Group)
+        .order_by(Group.name, Group.id)
+        .execution_options(populate_existing=True)
+    )
+    if current_user.role == "trainer":
+        stmt = stmt.where(
+            Group.id.in_(
+                select(GroupTrainer.group_id).where(
+                    GroupTrainer.trainer_id == current_user.id
+                )
+            )
+        )
+    groups = await session.execute(stmt)
     return groups.scalars().all()
 
 
@@ -58,10 +82,23 @@ async def update_group(
     group_id: Annotated[int, Path(ge=1)],
     payload: GroupUpdate,
     session: Annotated[AsyncSession, Depends(get_session)],
+    current_user: CurrentUser,
 ) -> Group:
     group = await _get_group_or_404(group_id, session)
-
     data = payload.model_dump(exclude_unset=True)
+
+    if current_user.role != "manager":
+        is_assigned = any(user.id == current_user.id for user in group.trainers)
+        if not is_assigned:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Group is not assigned to this trainer",
+            )
+        if set(data) - {"schedule_slots"}:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Trainers can only update schedule_slots",
+            )
 
     if not data:
         raise HTTPException(status_code=400, detail="No fields to update")
@@ -84,13 +121,20 @@ async def update_group(
     return group
 
 
-async def _get_group_or_404(group_id: int, session: AsyncSession) -> Group:
-    group = await session.scalar(
+async def _get_group_or_404(
+    group_id: int,
+    session: AsyncSession,
+    current_user: User | None = None,
+) -> Group:
+    stmt = (
         select(Group)
         .where(Group.id == group_id)
         .options(selectinload(Group.schedule_slots))
         .execution_options(populate_existing=True)
     )
+    if current_user is not None and current_user.role == "trainer":
+        stmt = stmt.where(Group.trainers.any(User.id == current_user.id))
+    group = await session.scalar(stmt)
     if group is None:
         raise HTTPException(status_code=404, detail="Group not found")
     return group
@@ -116,7 +160,11 @@ async def _find_trainers(ids: list[int], session: AsyncSession) -> list[User]:
 
     request = (
         select(User)
-        .where(User.id.in_(ids), User.role == "trainer", User.is_active.is_(True))
+        .where(
+            User.id.in_(ids),
+            User.role.in_(("manager", "trainer")),
+            User.is_active.is_(True),
+        )
         .order_by(User.id)
     )
     result = await session.execute(request)

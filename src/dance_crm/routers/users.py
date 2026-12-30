@@ -19,6 +19,7 @@ async def active_users(
     session: Annotated[AsyncSession, Depends(get_session)],
     current_user: CurrentUser,
     role: str | None = Query(default=None, pattern="^(manager|trainer)$"),
+    active: bool = Query(default=True),
 ) -> Sequence[User]:
     if current_user.role != "manager":
         raise HTTPException(
@@ -26,7 +27,7 @@ async def active_users(
             detail="Forbidden for trainers",
         )
 
-    stmt = select(User).where(User.is_active.is_(True)).order_by(User.username)
+    stmt = select(User).where(User.is_active.is_(active)).order_by(User.username)
     if role is not None:
         stmt = stmt.where(User.role == role)
 

@@ -7,7 +7,7 @@ from dance_crm.models import Group, GroupScheduleSlot, User
 
 
 async def create_group(
-    client: AsyncClient,
+    manager_client: AsyncClient,
     trainer_id: int,
     default_duration_minutes: int = 60,
     schedule_slots: list[dict[str, object]] | None = None,
@@ -19,7 +19,7 @@ async def create_group(
     }
     if schedule_slots is not None:
         payload["schedule_slots"] = schedule_slots
-    return await client.post("/api/v1/groups", json=payload)
+    return await manager_client.post("/api/v1/groups", json=payload)
 
 
 async def db_slot_rows(session: AsyncSession, group_id: int) -> list[GroupScheduleSlot]:
@@ -30,10 +30,10 @@ async def db_slot_rows(session: AsyncSession, group_id: int) -> list[GroupSchedu
 
 
 async def test_create_group_stores_and_sorts_slot_durations(
-    client: AsyncClient, trainer: User
+    manager_client: AsyncClient, trainer: User
 ) -> None:
     response = await create_group(
-        client,
+        manager_client,
         trainer.id,
         default_duration_minutes=120,
         schedule_slots=[
@@ -51,21 +51,21 @@ async def test_create_group_stores_and_sorts_slot_durations(
         {"weekday": 5, "start_time": "19:00", "duration_minutes": 60},
     ]
 
-    fetched = await client.get(f"/api/v1/groups/{response.json()['id']}")
+    fetched = await manager_client.get(f"/api/v1/groups/{response.json()['id']}")
     assert fetched.json()["schedule_slots"] == slots
 
-    listed = await client.get("/api/v1/groups")
+    listed = await manager_client.get("/api/v1/groups")
     assert listed.json()[0]["schedule_slots"] == slots
 
 
 async def test_group_without_slots_created_directly_returns_empty_list(
-    client: AsyncClient, db_session: AsyncSession, trainer: User
+    manager_client: AsyncClient, db_session: AsyncSession, trainer: User
 ) -> None:
     group = Group(name="Manual", default_duration_minutes=60, trainers=[trainer])
     db_session.add(group)
     await db_session.commit()
 
-    response = await client.get(f"/api/v1/groups/{group.id}")
+    response = await manager_client.get(f"/api/v1/groups/{group.id}")
 
     assert response.status_code == 200
     assert response.json()["schedule_slots"] == []
@@ -87,33 +87,37 @@ async def test_group_without_slots_created_directly_returns_empty_list(
     ],
 )
 async def test_create_group_rejects_invalid_slots_without_saving(
-    client: AsyncClient, trainer: User, schedule_slots: list[dict[str, object]]
+    manager_client: AsyncClient, trainer: User, schedule_slots: list[dict[str, object]]
 ) -> None:
-    response = await create_group(client, trainer.id, schedule_slots=schedule_slots)
+    response = await create_group(
+        manager_client, trainer.id, schedule_slots=schedule_slots
+    )
 
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "VALIDATION_ERROR"
-    assert (await client.get("/api/v1/groups")).json() == []
+    assert (await manager_client.get("/api/v1/groups")).json() == []
 
 
 @pytest.mark.parametrize("schedule_slots", [None, []])
 async def test_create_group_allows_no_slots(
-    client: AsyncClient,
+    manager_client: AsyncClient,
     trainer: User,
     schedule_slots: list[dict[str, object]] | None,
 ) -> None:
-    response = await create_group(client, trainer.id, schedule_slots=schedule_slots)
+    response = await create_group(
+        manager_client, trainer.id, schedule_slots=schedule_slots
+    )
 
     assert response.status_code == 201
     assert response.json()["schedule_slots"] == []
-    fetched = await client.get(f"/api/v1/groups/{response.json()['id']}")
+    fetched = await manager_client.get(f"/api/v1/groups/{response.json()['id']}")
     assert fetched.json()["schedule_slots"] == []
 
 
 async def test_create_group_rejects_explicit_null_schedule_slots(
-    client: AsyncClient, trainer: User
+    manager_client: AsyncClient, trainer: User
 ) -> None:
-    response = await client.post(
+    response = await manager_client.post(
         "/api/v1/groups",
         json={
             "name": "Null slots",
@@ -124,13 +128,13 @@ async def test_create_group_rejects_explicit_null_schedule_slots(
     )
 
     assert response.status_code == 400
-    assert (await client.get("/api/v1/groups")).json() == []
+    assert (await manager_client.get("/api/v1/groups")).json() == []
 
 
 async def test_create_group_invalid_trainers_saves_no_slots(
-    client: AsyncClient, trainer: User, db_session: AsyncSession
+    manager_client: AsyncClient, trainer: User, db_session: AsyncSession
 ) -> None:
-    response = await client.post(
+    response = await manager_client.post(
         "/api/v1/groups",
         json={
             "name": "Bad trainers",
@@ -147,10 +151,10 @@ async def test_create_group_invalid_trainers_saves_no_slots(
 
 
 async def test_patch_group_replaces_slots_atomically(
-    client: AsyncClient, trainer: User, db_session: AsyncSession
+    manager_client: AsyncClient, trainer: User, db_session: AsyncSession
 ) -> None:
     created = await create_group(
-        client,
+        manager_client,
         trainer.id,
         default_duration_minutes=120,
         schedule_slots=[
@@ -161,7 +165,7 @@ async def test_patch_group_replaces_slots_atomically(
     group_id = created.json()["id"]
     old_ids = {row.id for row in await db_slot_rows(db_session, group_id)}
 
-    response = await client.patch(
+    response = await manager_client.patch(
         f"/api/v1/groups/{group_id}",
         json={
             "default_duration_minutes": 60,
@@ -178,7 +182,7 @@ async def test_patch_group_replaces_slots_atomically(
         {"weekday": 7, "start_time": "11:00", "duration_minutes": 60},
     ]
     assert response.json()["schedule_slots"] == expected
-    fetched = await client.get(f"/api/v1/groups/{group_id}")
+    fetched = await manager_client.get(f"/api/v1/groups/{group_id}")
     assert fetched.json()["schedule_slots"] == expected
 
     rows = await db_slot_rows(db_session, group_id)
@@ -187,17 +191,17 @@ async def test_patch_group_replaces_slots_atomically(
 
 
 async def test_patch_default_duration_alone_keeps_existing_slot_durations(
-    client: AsyncClient, trainer: User
+    manager_client: AsyncClient, trainer: User
 ) -> None:
     created = await create_group(
-        client,
+        manager_client,
         trainer.id,
         default_duration_minutes=60,
         schedule_slots=[{"weekday": 1, "start_time": "19:00", "duration_minutes": 60}],
     )
     group_id = created.json()["id"]
 
-    response = await client.patch(
+    response = await manager_client.patch(
         f"/api/v1/groups/{group_id}", json={"default_duration_minutes": 120}
     )
 
@@ -208,32 +212,32 @@ async def test_patch_default_duration_alone_keeps_existing_slot_durations(
 
 
 async def test_patch_slots_without_duration_rejected(
-    client: AsyncClient, trainer: User
+    manager_client: AsyncClient, trainer: User
 ) -> None:
     created = await create_group(
-        client,
+        manager_client,
         trainer.id,
         default_duration_minutes=120,
         schedule_slots=[{"weekday": 1, "start_time": "10:00", "duration_minutes": 120}],
     )
     before = created.json()
 
-    response = await client.patch(
+    response = await manager_client.patch(
         f"/api/v1/groups/{before['id']}",
         json={"schedule_slots": [{"weekday": 4, "start_time": "20:00"}]},
     )
 
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "VALIDATION_ERROR"
-    fetched = await client.get(f"/api/v1/groups/{before['id']}")
+    fetched = await manager_client.get(f"/api/v1/groups/{before['id']}")
     assert fetched.json() == before
 
 
 async def test_patch_empty_slots_clears_all(
-    client: AsyncClient, trainer: User, db_session: AsyncSession
+    manager_client: AsyncClient, trainer: User, db_session: AsyncSession
 ) -> None:
     created = await create_group(
-        client,
+        manager_client,
         trainer.id,
         schedule_slots=[
             {"weekday": 1, "start_time": "19:00", "duration_minutes": 60},
@@ -242,13 +246,13 @@ async def test_patch_empty_slots_clears_all(
     )
     group_id = created.json()["id"]
 
-    response = await client.patch(
+    response = await manager_client.patch(
         f"/api/v1/groups/{group_id}", json={"schedule_slots": []}
     )
 
     assert response.status_code == 200
     assert response.json()["schedule_slots"] == []
-    fetched = await client.get(f"/api/v1/groups/{group_id}")
+    fetched = await manager_client.get(f"/api/v1/groups/{group_id}")
     assert fetched.json()["schedule_slots"] == []
     assert await db_slot_rows(db_session, group_id) == []
 
@@ -276,32 +280,34 @@ async def test_patch_empty_slots_clears_all(
     ],
 )
 async def test_patch_invalid_slots_leave_old_slots_and_fields_untouched(
-    client: AsyncClient, trainer: User, patch_payload: dict[str, object]
+    manager_client: AsyncClient, trainer: User, patch_payload: dict[str, object]
 ) -> None:
     initial_slots = [{"weekday": 1, "start_time": "19:00", "duration_minutes": 60}]
-    created = await create_group(client, trainer.id, schedule_slots=initial_slots)
+    created = await create_group(
+        manager_client, trainer.id, schedule_slots=initial_slots
+    )
     before = created.json()
 
-    response = await client.patch(
+    response = await manager_client.patch(
         f"/api/v1/groups/{before['id']}",
         json={"name": "Should not apply", **patch_payload},
     )
 
     assert response.status_code == 400
-    assert (await client.get(f"/api/v1/groups/{before['id']}")).json() == before
+    assert (await manager_client.get(f"/api/v1/groups/{before['id']}")).json() == before
 
 
 async def test_patch_invalid_trainers_with_valid_slots_saves_nothing(
-    client: AsyncClient, trainer: User
+    manager_client: AsyncClient, trainer: User
 ) -> None:
     created = await create_group(
-        client,
+        manager_client,
         trainer.id,
         schedule_slots=[{"weekday": 1, "start_time": "19:00", "duration_minutes": 60}],
     )
     before = created.json()
 
-    response = await client.patch(
+    response = await manager_client.patch(
         f"/api/v1/groups/{before['id']}",
         json={
             "trainer_ids": [999999],
@@ -312,4 +318,4 @@ async def test_patch_invalid_trainers_with_valid_slots_saves_nothing(
     )
 
     assert response.status_code == 400
-    assert (await client.get(f"/api/v1/groups/{before['id']}")).json() == before
+    assert (await manager_client.get(f"/api/v1/groups/{before['id']}")).json() == before
