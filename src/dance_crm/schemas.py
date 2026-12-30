@@ -115,6 +115,13 @@ class ClientResponse(BaseModel):
     groups: list[GroupBriefResponse]
 
 
+class ClientListResponse(BaseModel):
+    items: list[ClientResponse]
+    total: int
+    limit: int
+    offset: int
+
+
 class ClientUpdate(BaseModel):
     full_name: str | None = Field(
         default=None, min_length=1, max_length=255, pattern=r"\S"
