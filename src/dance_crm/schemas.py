@@ -83,6 +83,55 @@ class GroupUpdate(BaseModel):
     _check_slots = field_validator("schedule_slots")(_validate_unique_slots)
 
 
+class GroupBriefResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+
+
+class ClientCreate(BaseModel):
+    full_name: str = Field(min_length=1, max_length=255, pattern=r"\S")
+    phone: str | None = Field(default=None, max_length=64)
+    contact_info: str | None = Field(default=None)
+    group_ids: list[Annotated[int, Field(ge=1)]] = Field(default_factory=list)
+
+
+class GroupClientCreate(BaseModel):
+    full_name: str = Field(min_length=1, max_length=255, pattern=r"\S")
+    phone: str | None = Field(default=None, max_length=64)
+    contact_info: str | None = Field(default=None)
+
+
+class ClientResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    full_name: str
+    phone: str | None
+    contact_info: str | None
+    status: str
+    balance_minutes: int
+    groups: list[GroupBriefResponse]
+
+
+class ClientUpdate(BaseModel):
+    full_name: str | None = Field(
+        default=None, min_length=1, max_length=255, pattern=r"\S"
+    )
+    phone: str | None = Field(default=None, max_length=64)
+    contact_info: str | None = None
+    status: Literal["active", "inactive"] | None = None
+    group_ids: list[Annotated[int, Field(ge=1)]] | None = None
+
+    @field_validator("full_name", "status", "group_ids")
+    @classmethod
+    def reject_explicit_null(cls, value: object) -> object:
+        if value is None:
+            raise ValueError("Field cannot be null")
+        return value
+
+
 class LoginRequest(BaseModel):
     username: str = Field(min_length=1, max_length=100)
     password: str = Field(min_length=1, max_length=255)
