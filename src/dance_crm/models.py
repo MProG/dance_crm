@@ -8,6 +8,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    Text,
     Time,
     UniqueConstraint,
 )
@@ -127,4 +128,35 @@ class AuthSession(CreatedAtMixin, Base):
     )
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
+    )
+
+
+class Client(MutableTimestampMixin, Base):
+    __tablename__ = "clients"
+    __table_args__ = (
+        CheckConstraint("length(trim(full_name)) > 0", name="ck_clients_full_name"),
+        CheckConstraint("status IN ('active', 'inactive')", name="ck_clients_status"),
+        Index("ix_clients_status_name_id", "status", "full_name", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    full_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    phone: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    contact_info: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="active", nullable=False)
+    balance_minutes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    groups: Mapped[list["Group"]] = relationship(
+        secondary="client_groups", lazy="selectin", order_by="Group.id"
+    )
+
+
+class ClientGroup(CreatedAtMixin, Base):
+    __tablename__ = "client_groups"
+    __table_args__ = (Index("ix_client_groups_client_group", "client_id", "group_id"),)
+
+    group_id: Mapped[int] = mapped_column(
+        ForeignKey("groups.id", ondelete="CASCADE"), primary_key=True
+    )
+    client_id: Mapped[int] = mapped_column(
+        ForeignKey("clients.id", ondelete="CASCADE"), primary_key=True
     )
