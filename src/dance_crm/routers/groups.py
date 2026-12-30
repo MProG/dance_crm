@@ -4,11 +4,17 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Path, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 from starlette.exceptions import HTTPException
 
 from dance_crm.database import get_session
-from dance_crm.models import Group, User
-from dance_crm.schemas import GroupCreate, GroupResponse, GroupUpdate
+from dance_crm.models import Group, GroupScheduleSlot, User
+from dance_crm.schemas import (
+    GroupCreate,
+    GroupResponse,
+    GroupScheduleSlotCreate,
+    GroupUpdate,
+)
 
 router = APIRouter(prefix="/api/v1/groups", tags=["groups"])
 
@@ -23,6 +29,7 @@ async def create_group(
         name=payload.name,
         default_duration_minutes=payload.default_duration_minutes,
         trainers=trainers,
+        schedule_slots=_build_schedule_slots(payload.schedule_slots),
     )
     session.add(new_group)
     await session.commit()
@@ -35,10 +42,7 @@ async def find_group(
     group_id: Annotated[int, Path(ge=1)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> Group:
-    group = await session.get(Group, group_id)
-    if group is None:
-        raise HTTPException(status_code=404, detail="Group not found")
-    return group
+    return await _get_group_or_404(group_id, session)
 
 
 @router.get("", response_model=list[GroupResponse])
@@ -55,24 +59,55 @@ async def update_group(
     payload: GroupUpdate,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> Group:
-    group = await session.get(Group, group_id)
-    if group is None:
-        raise HTTPException(status_code=404, detail="Group not found")
+    group = await _get_group_or_404(group_id, session)
 
     data = payload.model_dump(exclude_unset=True)
 
     if not data:
         raise HTTPException(status_code=400, detail="No fields to update")
 
+    slots_payload = payload.schedule_slots if "schedule_slots" in data else None
+    data.pop("schedule_slots", None)
+
     trainer_ids = data.pop("trainer_ids", None)
     if trainer_ids is not None:
-        group.trainers = await _find_trainers(trainer_ids, session)
+        trainers = await _find_trainers(trainer_ids, session)
+        group.trainers = trainers
 
     for field, value in data.items():
         setattr(group, field, value)
 
+    if slots_payload is not None:
+        group.schedule_slots = _build_schedule_slots(slots_payload)
+
     await session.commit()
     return group
+
+
+async def _get_group_or_404(group_id: int, session: AsyncSession) -> Group:
+    group = await session.scalar(
+        select(Group)
+        .where(Group.id == group_id)
+        .options(selectinload(Group.schedule_slots))
+        .execution_options(populate_existing=True)
+    )
+    if group is None:
+        raise HTTPException(status_code=404, detail="Group not found")
+    return group
+
+
+def _build_schedule_slots(
+    slots: list[GroupScheduleSlotCreate],
+) -> list[GroupScheduleSlot]:
+    ordered = sorted(slots, key=lambda slot: (slot.weekday, slot.start_time))
+    return [
+        GroupScheduleSlot(
+            weekday=slot.weekday,
+            start_time=slot.start_time,
+            duration_minutes=slot.duration_minutes,
+        )
+        for slot in ordered
+    ]
 
 
 async def _find_trainers(ids: list[int], session: AsyncSession) -> list[User]:

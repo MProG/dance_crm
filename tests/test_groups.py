@@ -11,6 +11,7 @@ async def create_group_request(
     trainer_ids: list[int],
     name: str = "WCS1",
     duration: int = 60,
+    schedule_slots: list[dict[str, object]] | None = None,
 ) -> Response:
     return await client.post(
         "/api/v1/groups",
@@ -18,6 +19,9 @@ async def create_group_request(
             "name": name,
             "default_duration_minutes": duration,
             "trainer_ids": trainer_ids,
+            "schedule_slots": schedule_slots
+            if schedule_slots is not None
+            else [{"weekday": 2, "start_time": "19:00", "duration_minutes": 60}],
         },
     )
 
@@ -104,7 +108,14 @@ async def test_group_trainers_sorted_by_id(
 
 async def test_create_group_requires_trainer_ids(client: AsyncClient) -> None:
     response = await client.post(
-        "/api/v1/groups", json={"name": "WCS1", "default_duration_minutes": 60}
+        "/api/v1/groups",
+        json={
+            "name": "WCS1",
+            "default_duration_minutes": 60,
+            "schedule_slots": [
+                {"weekday": 1, "start_time": "10:00", "duration_minutes": 60}
+            ],
+        },
     )
 
     assert response.status_code == 400
@@ -287,6 +298,7 @@ async def test_update_group_invalid_duration(
         {"name": None},
         {"default_duration_minutes": None},
         {"trainer_ids": None},
+        {"schedule_slots": None},
     ],
 )
 async def test_update_group_rejects_explicit_null(

@@ -1,7 +1,7 @@
-from datetime import datetime
+from datetime import datetime, time
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
 
 class UserBrief(BaseModel):
@@ -13,10 +13,42 @@ class UserBrief(BaseModel):
     role: str
 
 
+class GroupScheduleSlotCreate(BaseModel):
+    weekday: int = Field(ge=1, le=7)
+    start_time: time
+    duration_minutes: Literal[60, 120]
+
+
+class GroupScheduleSlotResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    weekday: int
+    start_time: time
+    duration_minutes: int
+
+    @field_serializer("start_time")
+    def serialize_start_time(self, value: time) -> str:
+        return value.strftime("%H:%M")
+
+
+def _validate_unique_slots(
+    slots: list[GroupScheduleSlotCreate] | None,
+) -> list[GroupScheduleSlotCreate] | None:
+    if slots is None:
+        return None
+    keys = [(slot.weekday, slot.start_time) for slot in slots]
+    if len(set(keys)) != len(keys):
+        raise ValueError("Duplicate schedule slots by (weekday, start_time)")
+    return slots
+
+
 class GroupCreate(BaseModel):
     name: str = Field(min_length=1, max_length=255, pattern=r"\S")
     default_duration_minutes: Literal[60, 120]
     trainer_ids: list[Annotated[int, Field(ge=1)]] = Field(min_length=1)
+    schedule_slots: list[GroupScheduleSlotCreate] = Field(default_factory=list)
+
+    _check_slots = field_validator("schedule_slots")(_validate_unique_slots)
 
 
 class GroupResponse(BaseModel):
@@ -28,6 +60,7 @@ class GroupResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     trainers: list[UserBrief]
+    schedule_slots: list[GroupScheduleSlotResponse]
 
 
 class GroupUpdate(BaseModel):
@@ -36,13 +69,18 @@ class GroupUpdate(BaseModel):
     trainer_ids: list[Annotated[int, Field(ge=1)]] | None = Field(
         min_length=1, default=None
     )
+    schedule_slots: list[GroupScheduleSlotCreate] | None = Field(default=None)
 
-    @field_validator("name", "default_duration_minutes", "trainer_ids")
+    @field_validator(
+        "name", "default_duration_minutes", "trainer_ids", "schedule_slots"
+    )
     @classmethod
     def reject_explicit_null(cls, value: object) -> object:
         if value is None:
             raise ValueError("Field cannot be null")
         return value
+
+    _check_slots = field_validator("schedule_slots")(_validate_unique_slots)
 
 
 class LoginRequest(BaseModel):
