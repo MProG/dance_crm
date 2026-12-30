@@ -2,6 +2,7 @@ from fastapi import status
 from httpx import ASGITransport, AsyncClient
 from pydantic import BaseModel
 
+from dance_crm.config import get_settings
 from dance_crm.main import app
 
 
@@ -24,6 +25,34 @@ async def test_health(client: AsyncClient) -> None:
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
+
+
+async def test_meta_requires_auth(client: AsyncClient) -> None:
+    response = await client.get("/api/v1/meta")
+
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert response.json()["error"]["code"] == "AUTH_REQUIRED"
+
+
+async def test_meta_for_manager(manager_client: AsyncClient) -> None:
+    response = await manager_client.get("/api/v1/meta")
+
+    assert response.status_code == status.HTTP_200_OK
+    settings = get_settings()
+    assert response.json() == {
+        "currency": settings.currency,
+        "timezone": settings.app_timezone,
+        "duration_options_minutes": [60, 120],
+        "client_statuses": ["active", "inactive"],
+        "absence_reasons": [None, "valid", "invalid"],
+    }
+
+
+async def test_meta_for_trainer(trainer_client: AsyncClient) -> None:
+    response = await trainer_client.get("/api/v1/meta")
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["currency"] == get_settings().currency
 
 
 async def test_not_found_error_format(client: AsyncClient) -> None:

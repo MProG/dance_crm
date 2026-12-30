@@ -94,3 +94,11 @@ class AuthUserResponse(BaseModel):
 
 class LogoutResponse(BaseModel):
     success: bool
+
+
+class MetaResponse(BaseModel):
+    currency: str
+    timezone: str
+    duration_options_minutes: list[int]
+    client_statuses: list[str]
+    absence_reasons: list[str | None]
