@@ -122,6 +122,11 @@ class ClientListResponse(BaseModel):
     offset: int
 
 
+class ClientDetailResponse(ClientResponse):
+    active_subscription: dict | None = None
+    recent_attendances: list[dict] = Field(default_factory=list)
+
+
 class ClientUpdate(BaseModel):
     full_name: str | None = Field(
         default=None, min_length=1, max_length=255, pattern=r"\S"
