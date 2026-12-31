@@ -160,3 +160,23 @@ class ClientGroup(CreatedAtMixin, Base):
     client_id: Mapped[int] = mapped_column(
         ForeignKey("clients.id", ondelete="CASCADE"), primary_key=True
     )
+
+
+class Tariff(MutableTimestampMixin, Base):
+    __tablename__ = "tariffs"
+    __table_args__ = (
+        CheckConstraint("length(trim(name)) > 0", name="ck_tariffs_name"),
+        CheckConstraint("minutes BETWEEN 60 AND 60000", name="ck_tariffs_minutes"),
+        CheckConstraint(
+            "price_minor BETWEEN 0 AND 1000000000", name="ck_tariffs_price"
+        ),
+        CheckConstraint("validity_days BETWEEN 1 AND 3650", name="ck_tariffs_validity"),
+        Index("ix_tariffs_name_id", "name", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    minutes: Mapped[int] = mapped_column(Integer, nullable=False)
+    price_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+    validity_days: Mapped[int] = mapped_column(Integer, nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)

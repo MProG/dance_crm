@@ -178,3 +178,40 @@ class MetaResponse(BaseModel):
     duration_options_minutes: list[int]
     client_statuses: list[str]
     absence_reasons: list[str | None]
+
+
+class TariffCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=255, pattern=r"\S")
+    minutes: int = Field(ge=60, le=60000)
+    price_minor: int = Field(ge=0, le=1_000_000_000)
+    validity_days: int = Field(ge=1, le=3650)
+    description: str | None = Field(default=None)
+
+
+class TariffResponse(BaseModel):
+    id: int
+    name: str
+    minutes: int
+    price_minor: int
+    currency: str
+    validity_days: int
+    description: str | None
+
+
+class TariffListResponse(BaseModel):
+    items: list[TariffResponse]
+
+
+class TariffUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=255, pattern=r"\S")
+    minutes: int | None = Field(default=None, ge=60, le=60000)
+    price_minor: int | None = Field(default=None, ge=0, le=1_000_000_000)
+    validity_days: int | None = Field(default=None, ge=1, le=3650)
+    description: str | None = None
+
+    @field_validator("name", "minutes", "price_minor", "validity_days")
+    @classmethod
+    def reject_explicit_null(cls, value: object) -> object:
+        if value is None:
+            raise ValueError("Field cannot be null")
+        return value

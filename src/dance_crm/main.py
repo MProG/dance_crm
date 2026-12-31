@@ -7,7 +7,15 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from dance_crm.routers import auth, clients, group_clients, groups, meta, users
+from dance_crm.routers import (
+    auth,
+    clients,
+    group_clients,
+    groups,
+    meta,
+    tariffs,
+    users,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -85,3 +93,4 @@ app.include_router(auth.router)
 app.include_router(users.router)
 app.include_router(clients.router)
 app.include_router(group_clients.router)
+app.include_router(tariffs.router)
