@@ -8,12 +8,23 @@ from sqlalchemy.orm import selectinload
 from starlette.exceptions import HTTPException
 
 from dance_crm.database import get_session
-from dance_crm.models import Group, GroupScheduleSlot, GroupTrainer, User
+from dance_crm.models import (
+    Client,
+    ClientGroup,
+    Group,
+    GroupScheduleSlot,
+    GroupTrainer,
+    User,
+)
 from dance_crm.schemas import (
+    GroupClientResponse,
     GroupCreate,
+    GroupDetailResponse,
     GroupResponse,
     GroupScheduleSlotCreate,
+    GroupScheduleSlotResponse,
     GroupUpdate,
+    UserBrief,
 )
 from dance_crm.security import CurrentUser
 
@@ -46,13 +57,48 @@ async def create_group(
     return new_group
 
 
-@router.get("/{group_id}", response_model=GroupResponse)
+@router.get("/{group_id}", response_model=GroupDetailResponse)
 async def find_group(
     group_id: Annotated[int, Path(ge=1)],
     session: Annotated[AsyncSession, Depends(get_session)],
     current_user: CurrentUser,
-) -> Group:
-    return await _get_group_or_404(group_id, session, current_user)
+) -> GroupDetailResponse:
+    group = await _get_group_or_404(group_id, session, current_user)
+    clients = list(
+        (
+            await session.scalars(
+                select(Client)
+                .join(ClientGroup, ClientGroup.client_id == Client.id)
+                .where(
+                    ClientGroup.group_id == group_id,
+                    Client.status == "active",
+                )
+                .order_by(Client.full_name, Client.id)
+            )
+        ).all()
+    )
+    return GroupDetailResponse(
+        id=group.id,
+        name=group.name,
+        default_duration_minutes=group.default_duration_minutes,
+        created_at=group.created_at,
+        updated_at=group.updated_at,
+        trainers=[UserBrief.model_validate(user) for user in group.trainers],
+        schedule_slots=[
+            GroupScheduleSlotResponse.model_validate(slot)
+            for slot in group.schedule_slots
+        ],
+        client_count=len(clients),
+        clients=[
+            GroupClientResponse(
+                id=client.id,
+                full_name=client.full_name,
+                status=client.status,
+                balance_minutes=client.balance_minutes,
+            )
+            for client in clients
+        ],
+    )
 
 
 @router.get("", response_model=list[GroupResponse])

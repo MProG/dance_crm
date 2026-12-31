@@ -212,7 +212,7 @@ async def test_trainer_can_update_only_own_slots(
     )
 
     fetched = await trainer_client.get(f"/api/v1/groups/{group.id}")
-    assert fetched.json() == body
+    assert fetched.json() == {**body, "client_count": 0, "clients": []}
 
     cleared = await trainer_client.patch(
         f"/api/v1/groups/{group.id}", json={"schedule_slots": []}

@@ -230,7 +230,7 @@ async def test_patch_slots_without_duration_rejected(
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "VALIDATION_ERROR"
     fetched = await manager_client.get(f"/api/v1/groups/{before['id']}")
-    assert fetched.json() == before
+    assert fetched.json() == {**before, "client_count": 0, "clients": []}
 
 
 async def test_patch_empty_slots_clears_all(
@@ -294,7 +294,11 @@ async def test_patch_invalid_slots_leave_old_slots_and_fields_untouched(
     )
 
     assert response.status_code == 400
-    assert (await manager_client.get(f"/api/v1/groups/{before['id']}")).json() == before
+    assert (await manager_client.get(f"/api/v1/groups/{before['id']}")).json() == {
+        **before,
+        "client_count": 0,
+        "clients": [],
+    }
 
 
 async def test_patch_invalid_trainers_with_valid_slots_saves_nothing(
@@ -318,4 +322,8 @@ async def test_patch_invalid_trainers_with_valid_slots_saves_nothing(
     )
 
     assert response.status_code == 400
-    assert (await manager_client.get(f"/api/v1/groups/{before['id']}")).json() == before
+    assert (await manager_client.get(f"/api/v1/groups/{before['id']}")).json() == {
+        **before,
+        "client_count": 0,
+        "clients": [],
+    }

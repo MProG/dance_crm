@@ -326,9 +326,11 @@ async def test_update_group_rejects_explicit_null(
 
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "VALIDATION_ERROR"
-    assert (
-        await manager_client.get(f"/api/v1/groups/{group_id}")
-    ).json() == created.json()
+    assert (await manager_client.get(f"/api/v1/groups/{group_id}")).json() == {
+        **created.json(),
+        "client_count": 0,
+        "clients": [],
+    }
 
 
 async def test_update_group_not_found(manager_client: AsyncClient) -> None:

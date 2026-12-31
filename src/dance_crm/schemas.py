@@ -1,5 +1,5 @@
 from datetime import datetime, time
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
@@ -61,6 +61,21 @@ class GroupResponse(BaseModel):
     updated_at: datetime
     trainers: list[UserBrief]
     schedule_slots: list[GroupScheduleSlotResponse]
+
+
+class GroupClientResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    full_name: str
+    status: str
+    balance_minutes: int
+    active_subscription: dict[str, Any] | None = None
+
+
+class GroupDetailResponse(GroupResponse):
+    client_count: int
+    clients: list[GroupClientResponse]
 
 
 class GroupUpdate(BaseModel):
